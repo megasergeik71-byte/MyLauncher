@@ -323,6 +323,16 @@ class MainActivity : Activity() {
 
         root.addView(bottomBar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
 
+        val indicator = HomeIndicatorView(this)
+        indicator.onSwipeUp = {
+            closeOverlay(); closeEditor(); pager.setCurrentItem(0, true)
+        }
+        root.addView(
+            indicator,
+            FrameLayout.LayoutParams(dp(134), dp(5), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                .apply { bottomMargin = dp(8) }
+        )
+
         root.setOnApplyWindowInsetsListener { _, insets ->
             if (Build.VERSION.SDK_INT >= 28) {
                 cutoutRect = insets.displayCutout?.boundingRects?.firstOrNull { it.top <= dp(8) }
@@ -343,7 +353,8 @@ class MainActivity : Activity() {
             a.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             window.attributes = a
         }
-        val base = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        val base = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         window.decorView.systemUiVisibility = if (pb("ownstatus", true)) {
             base or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         } else {
@@ -760,7 +771,7 @@ class MainActivity : Activity() {
         return f
     }
 
-    private fun showCategory(name: String, apps: List<AppItem>) {
+    private fun showCategory(name: String, apps: List<AppItem>) {b
         closeOverlay()
         val dim = FrameLayout(this)
         dim.setBackgroundColor(Color.argb(120, 0, 0, 0))
@@ -1061,3 +1072,7 @@ class MainActivity : Activity() {
         return box
     }
 }
+
+
+    
+
