@@ -9,7 +9,8 @@
     </queries>
 
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
-
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    
     <application
         android:label="Мой лаунчер"
         android:icon="@android:drawable/sym_def_app_icon"
