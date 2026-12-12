@@ -521,4 +521,543 @@ class MainActivity : Activity() {
             android.content.pm.ApplicationInfo.CATEGORY_VIDEO -> "Развлечения"
             android.content.pm.ApplicationInfo.CATEGORY_IMAGE -> "Креативность"
             android.content.pm.ApplicationInfo.CATEGORY_GAME -> "Игры"
-            android.content.pm.Appl
+            android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY -> "Продуктивность"
+            android.content.pm.ApplicationInfo.CATEGORY_MAPS -> "Путешествия"
+            android.content.pm.ApplicationInfo.CATEGORY_NEWS -> "Информация и чтение"
+            else -> "Утилиты"
+        }
+    }
+
+    private fun loadApps() {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        allApps = packageManager.queryIntentActivities(intent, 0)
+            .filter { it.activityInfo.packageName != packageName }
+            .distinctBy { it.activityInfo.packageName }
+            .map {
+                AppItem(
+                    it.loadLabel(packageManager).toString(),
+                    it.activityInfo.packageName,
+                    it.loadIcon(packageManager),
+                    categoryOf(it.activityInfo.applicationInfo)
+                )
+            }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    private fun buildPages() {
+        val c = cols
+        val cap0 = c * 4
+        val capN = c * 6
+        val pages = mutableListOf<View>()
+        pages.add(homePage(allApps.take(cap0), true, 4))
+        var rest = allApps.drop(cap0)
+        while (rest.isNotEmpty()) {
+            pages.add(homePage(rest.take(capN), false, 6))
+            rest = rest.drop(capN)
+        }
+        pages.add(libraryPage())
+        pageViews = pages
+    }
+
+    private fun header(): View {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(0, 0, 0, dp(14))
+        val clock = TextClock(this)
+        clock.format24Hour = "HH:mm"
+        clock.format12Hour = "HH:mm"
+        clock.textSize = 72f
+        clock.typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
+        clock.setTextColor(Color.WHITE)
+        clock.setShadowLayer(10f, 0f, 2f, Color.argb(90, 0, 0, 0))
+        clock.gravity = Gravity.CENTER
+        val date = TextClock(this)
+        date.format24Hour = "EEEE, d MMMM"
+        date.format12Hour = "EEEE, d MMMM"
+        date.textSize = 16f
+        date.setTextColor(Color.WHITE)
+        date.setShadowLayer(6f, 0f, 2f, Color.argb(90, 0, 0, 0))
+        date.gravity = Gravity.CENTER
+        box.addView(clock, lp(MATCH, WRAP))
+        box.addView(date, lp(MATCH, WRAP))
+        return box
+    }
+
+    private fun homePage(items: List<AppItem>, withHeader: Boolean, rows: Int): View {
+        val page = FrameLayout(this)
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(16), dp(62), dp(16), dp(150))
+        if (withHeader) col.addView(header(), lp(MATCH, WRAP))
+        col.addView(gridOf(items, rows), lp(MATCH, 0, 1f))
+        page.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+        page.setOnLongClickListener { openEditor(); true }
+        return page
+    }
+
+    private fun gridOf(list: List<AppItem>, rows: Int): LinearLayout {
+        val c = cols
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        val rowCount = if (rows > 0) rows else (list.size + c - 1) / c
+        for (r in 0 until rowCount) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            for (k in 0 until c) {
+                val idx = r * c + k
+                val v: View = if (idx < list.size) appCell(list[idx]) else View(this)
+                row.addView(v, lp(0, WRAP, 1f))
+            }
+            col.addView(row, if (rows > 0) lp(MATCH, 0, 1f) else lp(MATCH, WRAP))
+        }
+        return col
+    }
+
+    private fun appCell(app: AppItem): View {
+        val size = dp(iconSize)
+        val cell = LinearLayout(this)
+        cell.orientation = LinearLayout.VERTICAL
+        cell.gravity = Gravity.CENTER_HORIZONTAL
+        cell.setPadding(dp(2), dp(6), dp(2), dp(6))
+        val t = tile(app.icon, size)
+        t.setOnClickListener { launchApp(app.pkg, t) }
+        t.setOnLongClickListener { showAppMenu(app); true }
+        cell.addView(t, lp(size, size))
+        if (showLabels) {
+            val l = txt(app.label, 11f)
+            l.maxLines = 1
+            l.ellipsize = android.text.TextUtils.TruncateAt.END
+            l.gravity = Gravity.CENTER
+            l.setShadowLayer(4f, 0f, 1f, Color.argb(120, 0, 0, 0))
+            cell.addView(l, lp(MATCH, WRAP).apply { topMargin = dp(5) })
+        }
+        return cell
+    }
+
+    private fun libraryPage(): View {
+        val sv = ScrollView(this)
+        sv.isVerticalScrollBarEnabled = false
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(16), dp(62), dp(16), dp(32))
+
+        val search = EditText(this)
+        search.hint = "Библиотека приложений"
+        search.textSize = 15f
+        search.setHintTextColor(Color.argb(210, 255, 255, 255))
+        search.setTextColor(Color.WHITE)
+        search.setSingleLine()
+        search.gravity = Gravity.CENTER_VERTICAL
+        search.background = glass(dp(22).toFloat(), 80, 40)
+        search.setPadding(dp(20), 0, dp(20), 0)
+        libSearch = search
+
+        val cats = LinearLayout(this)
+        cats.orientation = LinearLayout.VERTICAL
+        val results = LinearLayout(this)
+        results.orientation = LinearLayout.VERTICAL
+        results.visibility = View.GONE
+        fillCategories(cats)
+
+        search.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) {
+                val q = s?.toString().orEmpty().trim()
+                results.removeAllViews()
+                if (q.isEmpty()) {
+                    results.visibility = View.GONE
+                    cats.visibility = View.VISIBLE
+                } else {
+                    cats.visibility = View.GONE
+                    results.visibility = View.VISIBLE
+                    results.addView(gridOf(allApps.filter { it.label.contains(q, true) }, 0))
+                }
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+
+        col.addView(search, lp(MATCH, dp(44)).apply { bottomMargin = dp(12) })
+        col.addView(cats, lp(MATCH, WRAP))
+        col.addView(results, lp(MATCH, WRAP))
+        sv.addView(col, FrameLayout.LayoutParams(MATCH, WRAP))
+        sv.setOnLongClickListener { openEditor(); true }
+        return sv
+    }
+
+    private fun fillCategories(container: LinearLayout) {
+        val order = listOf(
+            "Общение", "Развлечения", "Креативность", "Игры",
+            "Продуктивность", "Путешествия", "Информация и чтение", "Утилиты"
+        )
+        val entries = allApps.groupBy { it.category }.entries.sortedBy {
+            val i = order.indexOf(it.key)
+            if (i < 0) 99 else i
+        }
+        val cardW = (resources.displayMetrics.widthPixels - dp(32) - dp(24)) / 2
+        var i = 0
+        while (i < entries.size) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            for (k in 0..1) {
+                val e = entries.getOrNull(i + k)
+                val holder: View = if (e != null) categoryCard(e.key, e.value, cardW) else View(this)
+                row.addView(holder, lp(0, WRAP, 1f).apply { setMargins(dp(6), dp(8), dp(6), dp(8)) })
+            }
+            container.addView(row, lp(MATCH, WRAP))
+            i += 2
+        }
+    }
+
+    private fun categoryCard(name: String, apps: List<AppItem>, cardW: Int): View {
+        val wrap = LinearLayout(this)
+        wrap.orientation = LinearLayout.VERTICAL
+        val card = FrameLayout(this)
+        card.background = glass(dp(26).toFloat(), 70, 35)
+        card.setPadding(dp(10), dp(10), dp(10), dp(10))
+        card.setOnClickListener { showCategory(name, apps) }
+        val inner = cardW - dp(20)
+        val mini = (inner - dp(8)) / 2
+        val grid = LinearLayout(this)
+        grid.orientation = LinearLayout.VERTICAL
+        for (r in 0..1) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL
+            for (k in 0..1) {
+                val idx = r * 2 + k
+                val more = apps.size > 4 && idx == 3
+                val v: View = when {
+                    more -> moreTile(apps.size - 3, mini)
+                    idx < apps.size -> miniIcon(apps[idx], mini)
+                    else -> View(this)
+                }
+                row.addView(v, lp(mini, mini).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+            }
+            grid.addView(row)
+        }
+        card.addView(grid, FrameLayout.LayoutParams(WRAP, WRAP))
+        wrap.addView(card, lp(MATCH, WRAP))
+        val l = txt(name, 12f)
+        l.gravity = Gravity.CENTER
+        l.setPadding(0, dp(6), 0, 0)
+        l.setShadowLayer(4f, 0f, 1f, Color.argb(120, 0, 0, 0))
+        wrap.addView(l, lp(MATCH, WRAP))
+        return wrap
+    }
+
+    private fun miniIcon(app: AppItem, px: Int): View {
+        val t = tile(app.icon, px)
+        t.setOnClickListener { launchApp(app.pkg, t) }
+        t.setOnLongClickListener { showAppMenu(app); true }
+        return t
+    }
+
+    private fun moreTile(n: Int, px: Int): View {
+        val f = FrameLayout(this)
+        f.background = glass(px * roundPct / 100f, glassAlpha + 20, glassAlpha)
+        val t = txt("+$n", 14f, true)
+        t.gravity = Gravity.CENTER
+        f.addView(t, FrameLayout.LayoutParams(MATCH, MATCH))
+        return f
+    }
+
+    private fun showCategory(name: String, apps: List<AppItem>) {
+        closeOverlay()
+        val dim = FrameLayout(this)
+        dim.setBackgroundColor(Color.argb(120, 0, 0, 0))
+        dim.isClickable = true
+        dim.setOnClickListener { closeOverlay() }
+        val panel = LinearLayout(this)
+        panel.orientation = LinearLayout.VERTICAL
+        panel.background = darkGlass(dp(28).toFloat(), false)
+        panel.setPadding(dp(14), dp(16), dp(14), dp(16))
+        panel.isClickable = true
+        val title = txt(name, 18f, true)
+        title.setPadding(dp(6), 0, 0, dp(10))
+        panel.addView(title, lp(MATCH, WRAP))
+        val sv = ScrollView(this)
+        sv.addView(gridOf(apps, 0))
+        val rowsNeeded = (apps.size + cols - 1) / cols
+        val est = rowsNeeded * (dp(iconSize) + dp(40))
+        val maxH = (resources.displayMetrics.heightPixels * 0.6f).toInt()
+        panel.addView(sv, lp(MATCH, minOf(est, maxH)))
+        dim.addView(panel, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER).apply {
+            setMargins(dp(16), dp(16), dp(16), dp(16))
+        })
+        root.addView(dim, FrameLayout.LayoutParams(MATCH, MATCH))
+        overlay = dim
+    }
+
+    private fun closeOverlay() {
+        overlay?.let { root.removeView(it) }
+        overlay = null
+    }
+
+    private fun showAppMenu(app: AppItem) {
+        AlertDialog.Builder(this)
+            .setTitle(app.label)
+            .setItems(arrayOf("Удалить приложение", "Редактор лаунчера")) { _, which ->
+                if (which == 0) {
+                    startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.pkg}")))
+                } else {
+                    openEditor()
+                }
+            }
+            .show()
+    }
+
+    private fun loadDock() {
+        dock.removeAllViews()
+        val size = dp(iconSize)
+        val targets = listOf(
+            Intent(Intent.ACTION_DIAL),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING),
+            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+        )
+        for (target in targets) {
+            val ri = packageManager.resolveActivity(target, PackageManager.MATCH_DEFAULT_ONLY)
+            if (ri == null || ri.activityInfo.packageName == "android") continue
+            val t = tile(ri.loadIcon(packageManager), size)
+            t.setOnClickListener { startWithAnim(target, t) }
+            val slot = FrameLayout(this)
+            slot.addView(t, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+            dock.addView(slot, lp(0, WRAP, 1f))
+        }
+    }
+
+    private fun launchApp(pkg: String, anchor: View) {
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return
+        startWithAnim(intent, anchor)
+    }
+
+    private fun startWithAnim(intent: Intent, anchor: View?) {
+        val dur = animMs.toLong()
+        try {
+            when (animMode) {
+                0 -> {
+                    val a = anchor ?: pager
+                    val opts = ActivityOptions.makeScaleUpAnimation(a, 0, 0, a.width, a.height)
+                    startActivity(intent, opts.toBundle())
+                    pager.animate().scaleX(1.12f).scaleY(1.12f).alpha(0f).setDuration(dur).start()
+                    bottomBar.animate().alpha(0f).setDuration(dur).start()
+                }
+                1 -> fadeBlurOut {
+                    startActivity(intent)
+                    overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                }
+                2 -> {
+                    startActivity(intent)
+                    overridePendingTransition(android.R.anim.slide_in_left, android.R.anim.slide_out_right)
+                }
+                else -> {
+                    startActivity(intent)
+                    overridePendingTransition(0, 0)
+                }
+            }
+        } catch (e: Exception) {
+            // приложение не удалось открыть
+        }
+    }
+
+    private fun fadeBlurOut(then: () -> Unit) {
+        val va = ValueAnimator.ofFloat(0f, 1f)
+        va.duration = animMs.toLong()
+        va.addUpdateListener {
+            val t = it.animatedValue as Float
+            pager.alpha = 1f - t
+            pager.scaleX = 1f + 0.08f * t
+            pager.scaleY = 1f + 0.08f * t
+            bottomBar.alpha = 1f - t
+            setBlur(pager, blurMax * t)
+        }
+        va.addListener(object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) {
+                then()
+            }
+        })
+        va.start()
+    }
+
+    private fun focusLibrarySearch() {
+        pager.setCurrentItem(pageViews.size - 1, true)
+        pager.postDelayed({
+            libSearch?.let {
+                it.requestFocus()
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                imm.showSoftInput(it, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }, 350)
+    }
+
+    private fun hideKeyboard() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(pager.windowToken, 0)
+        libSearch?.clearFocus()
+    }
+
+    private fun refresh() {
+        val cur = pager.currentItem
+        buildPages()
+        pagerAdapter.notifyDataSetChanged()
+        pager.setCurrentItem(minOf(cur, pageViews.size - 1), false)
+        loadDock()
+    }
+
+    private fun openEditor() {
+        if (editor != null) return
+        closeOverlay()
+        val dim = FrameLayout(this)
+        dim.setBackgroundColor(Color.argb(50, 0, 0, 0))
+        dim.isClickable = true
+
+        val sheetH = (resources.displayMetrics.heightPixels * 0.58f).toInt()
+        val sheet = LinearLayout(this)
+        sheet.orientation = LinearLayout.VERTICAL
+        sheet.background = darkGlass(dp(28).toFloat(), true)
+        sheet.isClickable = true
+
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        head.setPadding(dp(20), dp(16), dp(16), dp(8))
+        head.addView(txt("Редактор лаунчера", 18f, true), lp(0, WRAP, 1f))
+        val done = txt("Готово", 14f, true, Color.BLACK)
+        done.background = glass(dp(16).toFloat(), 235, 200)
+        done.setPadding(dp(16), dp(7), dp(16), dp(7))
+        done.setOnClickListener { closeEditor() }
+        head.addView(done, lp(WRAP, WRAP))
+        sheet.addView(head, lp(MATCH, WRAP))
+
+        val body = LinearLayout(this)
+        body.orientation = LinearLayout.VERTICAL
+        body.setPadding(dp(20), 0, dp(20), dp(24))
+
+        body.addView(sectionTitle("Пиктограммы"))
+        body.addView(chipRow("Стиль иконок", listOf("Цветные", "Стекло"), pi("style", 0)) {
+            save("style", it); refresh()
+        })
+        body.addView(seekRow("Размер", 44, 76, pi("size", 60)) { save("size", it); refresh() })
+        body.addView(seekRow("Скругление", 0, 50, pi("round", 28)) { save("round", it); refresh() })
+        body.addView(seekRow("Прозрачность стекла", 10, 120, pi("glass", 70)) {
+            save("glass", it); refresh()
+        })
+        body.addView(chipRow("Колонок", listOf("4", "5", "6"), cols - 4) {
+            save("cols", it + 4); refresh()
+        })
+        body.addView(switchRow("Подписи под иконками", showLabels) { save("labels", it); refresh() })
+
+        body.addView(sectionTitle("Анимации"))
+        body.addView(chipRow(
+            "Открытие приложения",
+            listOf("Из иконки", "Размытие", "Сдвиг", "Без анимации"),
+            animMode
+        ) { save("anim", it) })
+        body.addView(seekRow("Скорость, мс", 120, 600, animMs) { save("animms", it) })
+        body.addView(switchRow("Размытие при перелистывании", swipeBlur) { save("swipeblur", it) })
+        body.addView(seekRow("Сила размытия", 0, 40, blurMax) { save("blurmax", it) })
+
+        body.addView(sectionTitle("Остров и статус-бар"))
+        body.addView(switchRow("Динамический остров", pb("island", true)) {
+            save("island", it); layoutTop()
+        })
+        body.addView(switchRow("Подогнать под камеру", pb("autofit", true)) {
+            save("autofit", it); layoutTop()
+        })
+        body.addView(seekRow("Ширина острова", 80, 180, pi("iw", 120)) { save("iw", it); layoutTop() })
+        body.addView(seekRow("Высота острова", 24, 44, pi("ih", 36)) { save("ih", it); layoutTop() })
+        body.addView(seekRow("Отступ сверху", 0, 30, pi("itop", 11)) { save("itop", it); layoutTop() })
+        body.addView(switchRow("Свой статус-бар (скрыть системный)", pb("ownstatus", true)) {
+            save("ownstatus", it); layoutTop(); applySystemBars()
+        })
+
+        val sv = ScrollView(this)
+        sv.addView(body)
+        sheet.addView(sv, lp(MATCH, 0, 1f))
+
+        dim.addView(sheet, FrameLayout.LayoutParams(MATCH, sheetH, Gravity.BOTTOM))
+        root.addView(dim, FrameLayout.LayoutParams(MATCH, MATCH))
+        editor = dim
+
+        pager.animate().scaleX(0.78f).scaleY(0.78f).translationY(-dp(30).toFloat()).setDuration(220).start()
+        bottomBar.animate().alpha(0f).setDuration(150).start()
+    }
+
+    private fun closeEditor() {
+        val e = editor ?: return
+        root.removeView(e)
+        editor = null
+        pager.animate().scaleX(1f).scaleY(1f).translationY(0f).setDuration(220).start()
+        val show = pager.currentItem < pageViews.size - 1
+        bottomBar.animate().alpha(if (show) 1f else 0f).setDuration(220).start()
+    }
+
+    private fun sectionTitle(s: String): View {
+        val t = txt(s, 13f, true, Color.argb(170, 255, 255, 255))
+        t.setPadding(0, dp(16), 0, dp(4))
+        return t
+    }
+
+    private fun seekRow(title: String, lo: Int, hi: Int, cur: Int, onCommit: (Int) -> Unit): View {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(0, dp(6), 0, dp(6))
+        val tv = txt("$title: $cur", 14f)
+        val sb = SeekBar(this)
+        sb.max = hi - lo
+        sb.progress = cur - lo
+        sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                tv.text = "$title: ${p + lo}"
+            }
+            override fun onStartTrackingTouch(s: SeekBar?) {}
+            override fun onStopTrackingTouch(s: SeekBar?) {
+                onCommit((s?.progress ?: 0) + lo)
+            }
+        })
+        box.addView(tv, lp(MATCH, WRAP))
+        box.addView(sb, lp(MATCH, WRAP))
+        return box
+    }
+
+    private fun switchRow(title: String, on: Boolean, onChange: (Boolean) -> Unit): View {
+        val sw = Switch(this)
+        sw.text = title
+        sw.textSize = 14f
+        sw.setTextColor(Color.WHITE)
+        sw.isChecked = on
+        sw.setPadding(0, dp(8), 0, dp(8))
+        sw.setOnCheckedChangeListener { _, v -> onChange(v) }
+        return sw
+    }
+
+    private fun chipRow(title: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit): View {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(0, dp(6), 0, dp(6))
+        box.addView(txt(title, 14f), lp(MATCH, WRAP))
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        val chips = mutableListOf<TextView>()
+        fun paint(sel: Int) {
+            chips.forEachIndexed { i, c ->
+                val on = i == sel
+                c.background = glass(dp(16).toFloat(), if (on) 235 else 60, if (on) 200 else 30)
+                c.setTextColor(if (on) Color.BLACK else Color.WHITE)
+            }
+        }
+        options.forEachIndexed { i, name ->
+            val chip = txt(name, 13f)
+            chip.setPadding(dp(14), dp(7), dp(14), dp(7))
+            chip.setOnClickListener { paint(i); onSelect(i) }
+            chips.add(chip)
+            row.addView(chip, lp(WRAP, WRAP).apply { rightMargin = dp(8); topMargin = dp(6) })
+        }
+        paint(selected)
+        val hs = HorizontalScrollView(this)
+        hs.isHorizontalScrollBarEnabled = false
+        hs.addView(row)
+        box.addView(hs, lp(MATCH, WRAP))
+        return box
+    }
+}
