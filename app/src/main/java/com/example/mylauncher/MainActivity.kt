@@ -159,6 +159,7 @@ class MainActivity : Activity() {
     private var cutoutRect: Rect? = null
     private var libSearch: EditText? = null
     private var overlay: View? = null
+    private var indicatorView: View? = null
     private var editor: View? = null
     private val pagerAdapter = PagesAdapter()
 
@@ -324,6 +325,7 @@ class MainActivity : Activity() {
         root.addView(bottomBar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
 
         val indicator = HomeIndicatorView(this)
+        indicatorView = indicator
         indicator.onSwipeUp = {
             closeOverlay(); closeEditor(); pager.setCurrentItem(0, true)
         }
@@ -450,6 +452,7 @@ class MainActivity : Activity() {
         super.onResume()
         applySystemBars()
         layoutTop()
+        indicatorView?.visibility = if (pb("bar_service", false)) View.GONE else View.VISIBLE
         applyBattery(registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
         try {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
