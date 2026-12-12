@@ -18,3 +18,6 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+dependencies {
+    implementation("androidx.viewpager:viewpager:1.0.0")
+}
