@@ -404,6 +404,10 @@ class MainActivity : Activity() {
     }
 
     private fun layoutTop() {
+        if (pb("bar_service", false)) {
+            topBar.visibility = View.GONE
+            return
+        }
         val showIsland = pb("island", true)
         val own = pb("ownstatus", true)
         if (!showIsland && !own) {
