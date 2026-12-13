@@ -343,8 +343,14 @@ private class IslandView(ctx: Context) : View(ctx) {
         }
     }
 
+    private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        postInvalidate()
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        context.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(prefListener)
         val f = IntentFilter().apply {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_TIME_TICK)
@@ -360,6 +366,8 @@ private class IslandView(ctx: Context) : View(ctx) {
     }
 
     override fun onDetachedFromWindow() {
+        context.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+            .unregisterOnSharedPreferenceChangeListener(prefListener)
         try { context.unregisterReceiver(receiver) } catch (e: Exception) {}
         try {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -401,12 +409,19 @@ private class IslandView(ctx: Context) : View(ctx) {
         val w = width.toFloat()
         val h = height.toFloat()
         val cam = cutout ?: RectF(w / 2f - 10f * d, 19f * d, w / 2f + 10f * d, 39f * d)
-        val side = cam.left < 40f * d || cam.right > w - 40f * d
+        val autofit = prefs.getBoolean("autofit", true)
+        val side = autofit && (cam.left < 40f * d || cam.right > w - 40f * d)
 
-        // --- остров вокруг камеры ---
+        // --- остров: по настройкам лаунчера (подгонка под камеру или вручную) ---
         val pill = RectF()
-        if (!side) {
-            pill.set(cam.left - 14f * d, cam.top - 6f * d, cam.right + 14f * d, cam.bottom + 6f * d)
+        if (!autofit) {
+            val iw = prefs.getInt("iw", 120) * d
+            val ih = prefs.getInt("ih", 36) * d
+            val itop = prefs.getInt("itop", 11) * d
+            pill.set(w / 2f - iw / 2f, itop, w / 2f + iw / 2f, itop + ih)
+        } else if (!side) {
+            val pw = maxOf(cam.width() + 28f * d, 90f * d)
+            pill.set(cam.centerX() - pw / 2f, cam.top - 6f * d, cam.centerX() + pw / 2f, cam.bottom + 6f * d)
         } else {
             pill.set(cam.left - 6f * d, cam.top - 6f * d, cam.right + 6f * d, cam.bottom + 6f * d)
             if (pill.left < 0f) { pill.right -= pill.left; pill.left = 0f }
@@ -449,6 +464,8 @@ private class IslandView(ctx: Context) : View(ctx) {
             canvas.drawRect(rect, bg)
             canvas.drawRoundRect(pill, minOf(pill.width(), pill.height()) / 2f, minOf(pill.width(), pill.height()) / 2f, bg)
         }
+
+        if (!prefs.getBoolean("ownstatus", true)) return
 
         // время слева от острова
         tp.color = Color.WHITE
