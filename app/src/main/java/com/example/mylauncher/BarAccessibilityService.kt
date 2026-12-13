@@ -284,12 +284,16 @@ private class OverlayBarView(
 private class IslandView(ctx: Context) : View(ctx) {
 
     private val d = resources.displayMetrics.density
-    private val grey = Color.rgb(56, 56, 58)
+    private val grey = Color.BLACK
+
+    // true = закрыть системную строку состояния чёрной полосой (убирает двойные значки,
+    // но сверху будет чёрная полоса). false = как на айфоне, только текст и значки.
+    private val coverSystemBar = false
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = grey }
     private val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, resources.displayMetrics)
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 15f, resources.displayMetrics)
         typeface = Typeface.DEFAULT_BOLD
     }
     private val btp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -440,16 +444,18 @@ private class IslandView(ctx: Context) : View(ctx) {
         val cy = (rowTop + rowBottom) / 2f
         val rr = (rowBottom - rowTop) / 2f
 
-        // левая подложка + время
-        rect.set(leftStart, rowTop, leftEnd, rowBottom)
-        canvas.drawRoundRect(rect, rr, rr, bg)
-        tp.color = Color.WHITE
-        canvas.drawText(time, leftStart + 14f * d, baseline(cy), tp)
+        if (coverSystemBar) {
+            rect.set(0f, 0f, w, rowBottom + 2f * d)
+            canvas.drawRect(rect, bg)
+            canvas.drawRoundRect(pill, minOf(pill.width(), pill.height()) / 2f, minOf(pill.width(), pill.height()) / 2f, bg)
+        }
 
-        // правая подложка + значки
-        rect.set(rightStart, rowTop, rightEnd, rowBottom)
-        canvas.drawRoundRect(rect, rr, rr, bg)
-        var x = rightEnd - 14f * d - rightWidth()
+        // время слева от острова
+        tp.color = Color.WHITE
+        canvas.drawText(time, leftStart + 22f * d, baseline(cy), tp)
+
+        // значки справа от острова
+        var x = rightEnd - 22f * d - rightWidth()
         drawSignal(canvas, x, cy)
         x += sigW + gap
         if (wifi) {
@@ -487,30 +493,35 @@ private class IslandView(ctx: Context) : View(ctx) {
     }
 
     private fun drawBattery(canvas: Canvas, x: Float, cy: Float) {
-        val hh = 13f * d
-        val capW = 2f * d
+        val hh = 12.5f * d
+        val capW = 1.8f * d
         val bodyW = batW - capW - d
         val top = cy - hh / 2f
-        outline.strokeWidth = d
-        val half = d / 2f
-        rect.set(x + half, top + half, x + bodyW - half, top + hh - half)
-        canvas.drawRoundRect(rect, 4f * d, 4f * d, outline)
+        val r = 4f * d
 
-        val capPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(150, 255, 255, 255) }
-        rect.set(x + bodyW + 0.5f * d, cy - 2f * d, x + bodyW + 0.5f * d + capW, cy + 2f * d)
-        canvas.drawRoundRect(rect, d, d, capPaint)
+        // корпус (бледный) и заполнение по уровню, как в iOS
+        val back = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 255, 255, 255) }
+        rect.set(x, top, x + bodyW, top + hh)
+        canvas.drawRoundRect(rect, r, r, back)
 
-        val inset = 2f * d
         val frac = level.coerceIn(0, 100) / 100f
-        val fw = maxOf(frac * (bodyW - 2f * inset), 2f * d)
         val fc = when {
             charging -> Color.parseColor("#34C759")
             level <= 20 -> Color.parseColor("#FF453A")
             else -> Color.WHITE
         }
         val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fc }
-        rect.set(x + inset, top + inset, x + inset + fw, top + hh - inset)
-        canvas.drawRoundRect(rect, 2.5f * d, 2.5f * d, fp)
+        val save = canvas.save()
+        rect.set(x, top, x + bodyW, top + hh)
+        val clip = android.graphics.Path()
+        clip.addRoundRect(rect, r, r, android.graphics.Path.Direction.CW)
+        canvas.clipPath(clip)
+        canvas.drawRect(x, top, x + bodyW * frac, top + hh, fp)
+        canvas.restoreToCount(save)
+
+        val cap = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(110, 255, 255, 255) }
+        rect.set(x + bodyW + 0.8f * d, cy - 2.2f * d, x + bodyW + 0.8f * d + capW, cy + 2.2f * d)
+        canvas.drawRoundRect(rect, d, d, cap)
 
         btp.color = if (level > 45 || charging) Color.BLACK else Color.WHITE
         val ty = cy - (btp.descent() + btp.ascent()) / 2f
