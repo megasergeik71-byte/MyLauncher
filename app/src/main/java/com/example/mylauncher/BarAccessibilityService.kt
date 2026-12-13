@@ -13,6 +13,14 @@ import android.graphics.RectF
 import android.os.BatteryManager
 import android.os.Build
 import android.util.TypedValue
+import android.content.pm.ApplicationInfo
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -35,6 +43,12 @@ class BarAccessibilityService : AccessibilityService() {
     private var wm: WindowManager? = null
     private var bar: View? = null
     private var island: View? = null
+    private var toast: View? = null
+    private var lastPkg: String? = null
+    private val handler = Handler(Looper.getMainLooper())
+
+    // Сюда можно дописать пакеты игр, которые не определяются сами
+    private val extraGames = setOf("com.supercell.brawlstars")
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -45,7 +59,92 @@ class BarAccessibilityService : AccessibilityService() {
         addIsland()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName) { lastPkg = pkg; return }
+        if (pkg == "com.android.systemui" || pkg.contains("inputmethod") || pkg.contains("keyboard")) return
+        if (pkg == lastPkg) return
+        lastPkg = pkg
+        if (isGame(pkg)) showGameToast(pkg)
+    }
+
+    private fun isGame(pkg: String): Boolean {
+        if (pkg in extraGames) return true
+        return try {
+            val ai = packageManager.getApplicationInfo(pkg, 0)
+            if (Build.VERSION.SDK_INT >= 26 && ai.category == ApplicationInfo.CATEGORY_GAME) return true
+            @Suppress("DEPRECATION")
+            (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun hideToast() {
+        handler.removeCallbacksAndMessages(null)
+        try { toast?.let { wm?.removeView(it) } } catch (e: Exception) {}
+        toast = null
+    }
+
+    /** Плашка «[игра], ускорена» над полоской жестов. */
+    private fun showGameToast(pkg: String) {
+        val d = resources.displayMetrics.density
+        val label = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (e: Exception) { pkg }
+        val icon = try { packageManager.getApplicationIcon(pkg) } catch (e: Exception) { null }
+
+        hideToast()
+
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.background = GradientDrawable().apply {
+            setColor(Color.argb(225, 28, 28, 30))
+            cornerRadius = 24f * d
+            setStroke(maxOf(1, d.toInt()), Color.argb(40, 255, 255, 255))
+        }
+        row.setPadding((14 * d).toInt(), (8 * d).toInt(), (18 * d).toInt(), (8 * d).toInt())
+
+        if (icon != null) {
+            val iv = ImageView(this)
+            iv.setImageDrawable(icon)
+            row.addView(iv, LinearLayout.LayoutParams((26 * d).toInt(), (26 * d).toInt()).apply {
+                rightMargin = (10 * d).toInt()
+            })
+        }
+        val tv = TextView(this)
+        tv.text = "$label, ускорена"
+        tv.setTextColor(Color.WHITE)
+        tv.textSize = 13f
+        tv.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        row.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        )
+        lp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        lp.y = (36 * d).toInt()
+
+        row.alpha = 0f
+        row.translationY = 20f * d
+        wm?.addView(row, lp)
+        toast = row
+        row.animate().alpha(1f).translationY(0f).setDuration(320).start()
+
+        handler.postDelayed({
+            row.animate().alpha(0f).translationY(12f * d).setDuration(300)
+                .withEndAction { if (toast === row) hideToast() }.start()
+        }, 2600)
+    }
 
     override fun onInterrupt() {}
 
@@ -108,6 +207,7 @@ class BarAccessibilityService : AccessibilityService() {
     }
 
     private fun removeAll() {
+        hideToast()
         try { bar?.let { wm?.removeView(it) } } catch (e: Exception) {}
         try { island?.let { wm?.removeView(it) } } catch (e: Exception) {}
         bar = null
